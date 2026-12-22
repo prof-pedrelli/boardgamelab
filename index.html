@@ -1,0 +1,2311 @@
+<!DOCTYPE html>
+<html lang="it" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Board Game Lab Panzacchi — LIM &amp; Regia</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Configura Tailwind solo se lo script CDN è stato caricato correttamente
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+            },
+            boxShadow: {
+              'card': '0 4px 20px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04)',
+              'card-lg': '0 10px 30px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.05)',
+            }
+          }
+        }
+      };
+    }
+  </script>
+
+  <!-- QRCode.js per collegare lo smartphone -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <!-- html5-qrcode per la scansione live dei codici a barre -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+
+  <!-- Gestore globale sincrono per fallback immagini (caricato prima del body) -->
+  <script>
+    // Gestisce in sicurezza le immagini non caricabili senza dipendere da script a modulo
+    window.handleImgError = function (imgEl, gameId) {
+      if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+      imgEl.dataset.fallbackApplied = '1';
+      imgEl.onerror = null;
+
+      if (imgEl.dataset.preview === 'new-game' && typeof window.__applyNewGamePreviewFallback === 'function') {
+        try {
+          window.__applyNewGamePreviewFallback(imgEl);
+          return;
+        } catch (err) {
+          console.warn('Errore fallback anteprima nuovo gioco:', err);
+        }
+      }
+
+      if (gameId && typeof window.__applyGameFallbackCover === 'function') {
+        try {
+          window.__applyGameFallbackCover(imgEl, gameId);
+          return;
+        } catch (err) {
+          console.warn('Errore fallback copertina gioco:', err);
+        }
+      }
+
+      var fallbackSvg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">' +
+        '<rect width="480" height="300" fill="#334155"/>' +
+        '<text x="240" y="160" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="28" fill="#ffffff">GIOCO DA TAVOLO</text>' +
+        '</svg>';
+      imgEl.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fallbackSvg);
+    };
+
+    // Listener in fase di cattura: intercetta errori di <img> senza attributi onerror inline
+    document.addEventListener('error', function (ev) {
+      var target = ev.target;
+      if (!target || target.tagName !== 'IMG' || !target.dataset) return;
+      if (target.dataset.preview === 'new-game') {
+        window.handleImgError(target, '');
+      } else if (target.dataset.gameId) {
+        window.handleImgError(target, target.dataset.gameId);
+      } else if (target.dataset.preview === 'photo-source' && target.dataset.targetGameId) {
+        window.handleImgError(target, target.dataset.targetGameId);
+      }
+    }, true);
+  </script>
+
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    .hidden { display: none; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-variant-numeric: tabular-nums;
+      overflow-x: hidden;
+      background-color: #F1F5F9;
+      color: #0F172A;
+    }
+    html.dark body {
+      background-color: #020617;
+      color: #F1F5F9;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* Indicatore live pulsante */
+    @keyframes livePulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .live-dot { animation: livePulse 1.8s ease-in-out infinite; }
+
+    /* Animazione morbida su card e modali */
+    @keyframes cardPop {
+      0% { opacity: 0; transform: translateY(8px) scale(0.985); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .card-pop { animation: cardPop 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    /* Scrollbar sottile */
+    .thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.28); border-radius: 99px; }
+    .thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139,0.48); }
+
+    /* Adattamento video scanner codici a barre */
+    #qr-reader video { border-radius: 12px; width: 100% !important; object-fit: cover; }
+    #qr-reader__dashboard_section_csr span { color: #cbd5e1 !important; }
+    #qr-reader { border: none !important; }
+
+    /* Stili di stampa */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; color: black !important; }
+    }
+  </style>
+</head>
+<body class="h-full bg-[#F1F5F9] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
+
+  <!-- Input file nascosti per fotocamera, galleria/file scaricati e foto al codice a barre -->
+  <input type="file" id="global-photo-camera" accept="image/*" capture="environment" class="hidden" />
+  <input type="file" id="global-photo-gallery" accept="image/*" class="hidden" />
+  <input type="file" id="new-game-camera" accept="image/*" capture="environment" class="hidden" />
+  <input type="file" id="new-game-gallery" accept="image/*" class="hidden" />
+  <input type="file" id="barcode-photo-input" accept="image/*" capture="environment" class="hidden" />
+
+  <!-- Box diagnostico per eventuali errori critici di avvio (evita schermate mute bianche) -->
+  <div id="fatal-error-box" class="hidden m-4 p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-sm space-y-2">
+    <div class="font-extrabold">Errore di avvio dell'applicazione</div>
+    <div id="fatal-error-text" class="font-mono text-xs break-words"></div>
+  </div>
+
+  <!-- Banner dati dimostrativi -->
+  <div id="demo-banner" class="hidden no-print bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800/70 px-4 py-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2 font-medium">
+      <svg class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <span>Dati di esempio caricati per provare la LIM — modifica libera o azzera prima della lezione.</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="openResetModal()" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition">
+        Azzera tavoli
+      </button>
+      <button type="button" onclick="dismissDemoBanner()" class="p-1 rounded-lg hover:bg-amber-200/60 dark:hover:bg-amber-800/50 text-amber-700 dark:text-amber-300 transition" title="Chiudi avviso">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- VIEW 1: SCHERMATA LIM (visibile di default anti-bianco)   -->
+  <!-- ========================================================= -->
+  <div id="view-lim" class="min-h-screen flex flex-col">
+    <!-- Top Header -->
+    <header class="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200/90 dark:border-slate-800 shadow-sm px-3 sm:px-5 py-2.5">
+      <div class="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+        <!-- Brand + Sync Status -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                Board Game Lab Panzacchi
+              </h1>
+              <span id="sync-badge-lim" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                <span>Locale</span>
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
+              Stanza: <span id="lim-room-label" class="font-semibold text-slate-700 dark:text-slate-300">principale</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Centro: Classe, Data, Timer -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <!-- Classe modificabile -->
+          <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Classe</span>
+            <input id="lim-class-input" type="text" value="2ª B" maxlength="14"
+              onchange="updateSessionMeta({ className: this.value.trim() || 'Classe' })"
+              class="w-16 sm:w-20 bg-transparent text-sm sm:text-base font-extrabold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 rounded px-1" />
+          </div>
+
+          <!-- Data odierna modificabile -->
+          <label class="relative flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 cursor-pointer hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition">
+            <svg class="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span id="lim-date-display" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap"></span>
+            <input id="lim-date-input" type="date"
+              onchange="updateSessionMeta({ date: this.value })"
+              class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+          </label>
+
+          <!-- Timer di turno -->
+          <div class="flex items-center gap-1.5 bg-slate-900 dark:bg-slate-800 text-white rounded-xl px-2.5 py-1 border border-slate-800 dark:border-slate-700 shadow-sm">
+            <button type="button" onclick="toggleTimer()" id="lim-timer-toggle" class="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition" title="Avvia / Pausa Timer">
+              <svg id="lim-timer-icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="lim-timer-icon-pause" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <span id="lim-timer-display" class="text-base sm:text-lg font-extrabold tracking-tight tabular-nums min-w-[54px] text-center">20:00</span>
+            <button type="button" onclick="resetTimer()" class="p-1.5 rounded-lg hover:bg-white/15 text-slate-300 hover:text-white transition" title="Reset Timer">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            </button>
+            <div class="hidden xl:flex items-center gap-0.5 pl-1 border-l border-white/15">
+              <button type="button" onclick="setTimerPreset(10)" class="px-1.5 py-0.5 text-[11px] font-bold rounded hover:bg-white/20 text-slate-300 hover:text-white">10'</button>
+              <button type="button" onclick="setTimerPreset(15)" class="px-1.5 py-0.5 text-[11px] font-bold rounded hover:bg-white/20 text-slate-300 hover:text-white">15'</button>
+              <button type="button" onclick="setTimerPreset(20)" class="px-1.5 py-0.5 text-[11px] font-bold rounded hover:bg-white/20 text-slate-300 hover:text-white">20'</button>
+              <button type="button" onclick="setTimerPreset(30)" class="px-1.5 py-0.5 text-[11px] font-bold rounded hover:bg-white/20 text-slate-300 hover:text-white">30'</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Azioni destre -->
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="switchMode('regia')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition" title="Passa a Modalità Regia (Smartphone)">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            </svg>
+            <span class="hidden sm:inline">Regia</span>
+          </button>
+          <button type="button" onclick="openQRModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition" title="Collega Smartphone via QR Code">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+            </svg>
+            <span class="hidden md:inline">QR Smartphone</span>
+          </button>
+          <button type="button" onclick="openCatalogModal()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition" title="Catalogo Giochi">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+          </button>
+          <button type="button" onclick="openResetModal()" class="p-2 rounded-xl bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-700 hover:text-rose-600 dark:text-slate-200 dark:hover:text-rose-400 transition" title="Nuova Sessione / Svuota">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </button>
+          <button type="button" onclick="toggleTheme()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition" title="Tema Chiaro / Scuro">
+            <svg id="theme-icon-dark" class="w-4 h-4 dark:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+            <svg id="theme-icon-light" class="w-4 h-4 hidden dark:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          </button>
+          <button type="button" onclick="toggleFullscreen()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition hidden sm:flex" title="Schermo Intero">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Griglia 4 Colonne -->
+    <main id="lim-main-grid" class="flex-1 max-w-[1920px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 items-start">
+      <div class="col-span-full text-center py-12 text-sm text-slate-500">Caricamento Board Game Lab Panzacchi...</div>
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- VIEW 2: MODALITÀ REGIA (Controller Smartphone & Scanner)  -->
+  <!-- ========================================================= -->
+  <div id="view-regia" class="hidden min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 pb-20">
+    <!-- Barra superiore Regia -->
+    <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-500" id="regia-sync-dot"></span>
+        <div>
+          <h2 class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">Board Game Lab Panzacchi</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">
+            Regia · <span id="regia-class-label">2ª B</span> · <span id="regia-sync-text">Locale</span>
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="switchMode('lim')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+          LIM
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: SCANSIONA -->
+    <section id="regia-tab-scan" class="p-3.5 space-y-4 max-w-lg w-full mx-auto">
+      <!-- Selettore Cerchie 2x2 -->
+      <div>
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">1. Seleziona la Cerchia</p>
+        <div id="regia-group-selector" class="grid grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- Azioni principali scanner -->
+      <div class="space-y-2.5">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">2. Scansiona o Scegli Gioco</p>
+        <button type="button" onclick="startBarcodeScanner()" class="w-full py-4 px-5 rounded-2xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white font-extrabold text-base shadow-card-lg flex items-center justify-center gap-3 active:scale-[0.98] transition">
+          <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+          </svg>
+          <span>Scansiona Codice a Barre</span>
+        </button>
+
+        <!-- Fallback -->
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" onclick="document.getElementById('barcode-photo-input').click()" class="py-3 px-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold flex flex-col items-center gap-1.5 shadow-sm active:scale-[0.97] transition">
+            <svg class="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span class="text-center leading-tight">Foto al Codice</span>
+          </button>
+          <button type="button" onclick="openAssignModal(state.selectedRegiaGroup)" class="py-3 px-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold flex flex-col items-center gap-1.5 shadow-sm active:scale-[0.97] transition">
+            <svg class="w-5 h-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span class="text-center leading-tight">Dal Catalogo</span>
+          </button>
+          <button type="button" onclick="openNewGameModal('', state.selectedRegiaGroup)" class="py-3 px-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold flex flex-col items-center gap-1.5 shadow-sm active:scale-[0.97] transition">
+            <svg class="w-5 h-5 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span class="text-center leading-tight">Manuale</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Area Scanner -->
+      <div id="scanner-container" class="hidden bg-slate-900 rounded-2xl p-3 space-y-2.5 shadow-card-lg">
+        <div class="flex items-center justify-between text-white">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Inquadra il codice a barre</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="torch-btn" onclick="toggleTorch()" class="hidden px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-bold">Torcia</button>
+            <button type="button" onclick="stopBarcodeScanner()" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">Chiudi</button>
+          </div>
+        </div>
+        <div id="qr-reader" class="w-full rounded-xl overflow-hidden bg-black min-h-[220px]"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CERCHIE -->
+    <section id="regia-tab-groups" class="hidden p-3.5 space-y-3 max-w-lg w-full mx-auto"></section>
+
+    <!-- TAB 3: CATALOGO -->
+    <section id="regia-tab-catalog" class="hidden p-3.5 space-y-3 max-w-lg w-full mx-auto">
+      <div class="flex items-center gap-2">
+        <input id="regia-catalog-search" type="text" placeholder="Cerca gioco o codice a barre..." oninput="renderRegiaCatalog()"
+          class="flex-1 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <button type="button" onclick="openNewGameModal('', null)" class="px-3.5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold shrink-0">+ Nuovo</button>
+      </div>
+      <div id="regia-catalog-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 4: SESSIONE -->
+    <section id="regia-tab-session" class="hidden p-3.5 space-y-4 max-w-lg w-full mx-auto">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
+        <h3 class="text-sm font-extrabold">Dati Sessione</h3>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-[11px] font-bold uppercase text-slate-500">Classe</label>
+            <input id="regia-class-input" type="text" onchange="updateSessionMeta({ className: this.value.trim() || 'Classe' })"
+              class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold uppercase text-slate-500">Data</label>
+            <input id="regia-date-input" type="date" onchange="updateSessionMeta({ date: this.value })"
+              class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-extrabold">Timer di Turno</h3>
+          <span id="regia-timer-display" class="text-xl font-extrabold tabular-nums">20:00</span>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="toggleTimer()" class="flex-1 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-sm font-bold">Avvia / Pausa</button>
+          <button type="button" onclick="resetTimer()" class="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-bold">Reset</button>
+        </div>
+        <div class="grid grid-cols-4 gap-2">
+          <button type="button" onclick="setTimerPreset(10)" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">10'</button>
+          <button type="button" onclick="setTimerPreset(15)" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">15'</button>
+          <button type="button" onclick="setTimerPreset(20)" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">20'</button>
+          <button type="button" onclick="setTimerPreset(30)" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">30'</button>
+        </div>
+      </div>
+
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
+        <h3 class="text-sm font-extrabold">Condivisione &amp; Stanza</h3>
+        <div class="flex items-center gap-2">
+          <input id="regia-room-input" type="text" class="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono" />
+          <button type="button" onclick="applyRoomCode()" class="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold">Collega</button>
+        </div>
+        <button type="button" onclick="copyShareLink()" class="w-full py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-bold border border-blue-200 dark:border-blue-800">
+          Copia Link di Condivisione
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="exportCSV()" class="py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold shadow-sm">
+          Esporta CSV
+        </button>
+        <button type="button" onclick="window.print()" class="py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold shadow-sm">
+          Stampa Riepilogo
+        </button>
+      </div>
+
+      <button type="button" onclick="openResetModal()" class="w-full py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-sm font-extrabold">
+        Nuova Sessione (svuota i tavoli)
+      </button>
+    </section>
+
+    <!-- Navigazione inferiore smartphone -->
+    <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around">
+      <button type="button" onclick="switchRegiaTab('scan')" data-tab="scan" class="regia-nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-blue-600 dark:text-blue-400">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+        </svg>
+        <span class="text-[10px] font-bold">Scansiona</span>
+      </button>
+      <button type="button" onclick="switchRegiaTab('groups')" data-tab="groups" class="regia-nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-slate-500 dark:text-slate-400">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+        </svg>
+        <span class="text-[10px] font-bold">Cerchie</span>
+      </button>
+      <button type="button" onclick="switchRegiaTab('catalog')" data-tab="catalog" class="regia-nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-slate-500 dark:text-slate-400">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        </svg>
+        <span class="text-[10px] font-bold">Catalogo</span>
+      </button>
+      <button type="button" onclick="switchRegiaTab('session')" data-tab="session" class="regia-nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-slate-500 dark:text-slate-400">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="text-[10px] font-bold">Sessione</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODALI IN-APP (mai alert/confirm nativi)                  -->
+  <!-- ========================================================= -->
+  <div id="modal-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto" onclick="if(event.target===this) closeModal()">
+    <div id="modal-content" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto thin-scroll card-pop"></div>
+  </div>
+
+  <!-- Contenitore Toast -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Script principale classico: si avvia sempre subito anche senza CDN Firebase -->
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // CONFIGURAZIONE & COSTANTI
+      // =========================================================================
+      var GROUPS = [
+        {
+          id: 'rubino',
+          label: 'RUBINO',
+          fullName: 'Cerchia RUBINO',
+          headerGrad: 'linear-gradient(135deg, #991B1B 0%, #DC2626 100%)',
+          bgClass: 'bg-[#FEF2F2] dark:bg-red-950/25',
+          borderClass: 'border-[#FECACA] dark:border-red-900/60',
+          accentHex: '#DC2626',
+          topBorder: 'border-t-red-600',
+          badgeClass: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200',
+          btnClass: 'bg-red-600 hover:bg-red-700 text-white',
+        },
+        {
+          id: 'smeraldo',
+          label: 'SMERALDO',
+          fullName: 'Cerchia SMERALDO',
+          headerGrad: 'linear-gradient(135deg, #065F46 0%, #059669 100%)',
+          bgClass: 'bg-[#ECFDF5] dark:bg-emerald-950/25',
+          borderClass: 'border-[#A7F3D0] dark:border-emerald-900/60',
+          accentHex: '#059669',
+          topBorder: 'border-t-emerald-600',
+          badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
+          btnClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+        },
+        {
+          id: 'zaffiro',
+          label: 'ZAFFIRO',
+          fullName: 'Cerchia ZAFFIRO',
+          headerGrad: 'linear-gradient(135deg, #1E40AF 0%, #2563EB 100%)',
+          bgClass: 'bg-[#EFF6FF] dark:bg-blue-950/25',
+          borderClass: 'border-[#BFDBFE] dark:border-blue-900/60',
+          accentHex: '#2563EB',
+          topBorder: 'border-t-blue-600',
+          badgeClass: 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200',
+          btnClass: 'bg-blue-600 hover:bg-blue-700 text-white',
+        },
+        {
+          id: 'quarzo',
+          label: 'QUARZO',
+          fullName: 'Cerchia QUARZO',
+          headerGrad: 'linear-gradient(135deg, #A16207 0%, #CA8A04 55%, #EAB308 100%)',
+          bgClass: 'bg-[#FEFCE8] dark:bg-[#1E1907]',
+          borderClass: 'border-[#FDE047] dark:border-[#854D0E]/70',
+          accentHex: '#CA8A04',
+          topBorder: 'border-t-amber-500 dark:border-t-yellow-400',
+          badgeClass: 'bg-[#FEF9C3] text-[#713F12] border border-[#FACC15]/60 dark:bg-[#422006] dark:text-[#FEF08A] dark:border-[#EAB308]/50',
+          btnClass: 'bg-[#CA8A04] hover:bg-[#A16207] text-white dark:bg-[#EAB308] dark:hover:bg-[#FACC15] dark:text-[#422006]',
+        }
+      ];
+
+      var COVER_COLORS = [
+        { id: 'indigo', c1: '#312E81', c2: '#4F46E5' },
+        { id: 'emerald', c1: '#064E3B', c2: '#10B981' },
+        { id: 'rose', c1: '#881337', c2: '#F43F5E' },
+        { id: 'amber', c1: '#78350F', c2: '#F59E0B' },
+        { id: 'cyan', c1: '#164E63', c2: '#06B6D4' },
+        { id: 'violet', c1: '#4C1D95', c2: '#8B5CF6' },
+        { id: 'slate', c1: '#0F172A', c2: '#475569' },
+        { id: 'orange', c1: '#7C2D12', c2: '#EA580C' }
+      ];
+
+      var COVER_ICONS = ['cards', 'dice', 'pawn', 'compass', 'tiles', 'crown', 'bolt', 'star'];
+
+      // =========================================================================
+      // UTILITY DATA & ORARIO
+      // =========================================================================
+      function getTodayISO() {
+        var d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
+
+      function getNowHHMM() {
+        var d = new Date();
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      }
+
+      function formatItalianDate(iso) {
+        if (!iso) return '';
+        var parts = String(iso).split('-').map(Number);
+        var dt = new Date(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1);
+        return dt.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      }
+
+      function parseHHMMToMinutes(hhmm) {
+        if (!hhmm || String(hhmm).indexOf(':') === -1) return null;
+        var p = String(hhmm).split(':').map(Number);
+        if (isNaN(p[0]) || isNaN(p[1])) return null;
+        return p[0] * 60 + p[1];
+      }
+
+      function diffMinutes(startHHMM, endHHMM) {
+        var s = parseHHMMToMinutes(startHHMM);
+        var e = endHHMM ? parseHHMMToMinutes(endHHMM) : parseHHMMToMinutes(getNowHHMM());
+        if (s === null || e === null) return null;
+        var d = e - s;
+        if (d < 0) d += 24 * 60;
+        return d;
+      }
+
+      function escapeXML(s) {
+        return String(s == null ? '' : s).replace(/[<>&'"]/g, function (c) {
+          return { '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c];
+        });
+      }
+
+      function sanitizeImageUrl(url) {
+        var clean = String(url || '').trim();
+        if (!clean) return '';
+        if (/^(https?:\/\/|data:image\/)/i.test(clean)) return clean;
+        return '';
+      }
+
+      // Legge in modo sicuro il codice stanza dall'URL
+      var urlParams;
+      try {
+        urlParams = new URLSearchParams(window.location.search || '');
+      } catch (_) {
+        urlParams = { get: function () { return null; } };
+      }
+      var roomCode = (urlParams.get('stanza') || 'principale').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'principale';
+
+      // Stato globale condiviso
+      window.state = {
+        mode: 'lim',
+        regiaTab: 'scan',
+        selectedRegiaGroup: 'rubino',
+        roomCode: roomCode,
+        syncMode: 'local', // 'live' | 'local'
+        session: null,
+        catalog: [],
+        gameImages: {}, // imageId -> dataUrl JPEG compressa
+        photoTargetGameId: null,
+        newGameDraft: { dataUrl: null, imageUrl: '', coverColor: 'indigo', coverIcon: 'star' },
+        html5QrCode: null,
+        torchOn: false,
+      };
+
+      // Handle Firebase (caricati dinamicamente solo se disponibili)
+      var db = null;
+      var auth = null;
+      var currentUser = null;
+      var fbApi = null;
+      var appId = (typeof __app_id !== 'undefined' && __app_id) ? __app_id : 'giochi-scuola-media';
+      var urlPreviewDebounce = null;
+      var pendingDeleteGameId = null;
+
+      // =========================================================================
+      // ERRORI DIAGNOSTICI VISIBILI
+      // =========================================================================
+      function showFatalError(err) {
+        var box = document.getElementById('fatal-error-box');
+        var txt = document.getElementById('fatal-error-text');
+        if (box && txt) {
+          txt.textContent = (err && (err.message || String(err))) || 'Errore sconosciuto';
+          box.classList.remove('hidden');
+        }
+        console.error('Board Game Lab error:', err);
+      }
+
+      // =========================================================================
+      // DATI DIMOSTRATIVI
+      // =========================================================================
+      function createDemoCatalog() {
+        var now = Date.now();
+        return [
+          { id: 'dixit', barcode: '8000000000011', title: 'Dixit', coverColor: 'violet', coverIcon: 'star', imageId: null, imageUrl: '', players: '3–6 gioc.', duration: "30'", notes: 'Creatività e narrazione', updatedAt: now },
+          { id: 'nome-in-codice', barcode: '8000000000028', title: 'Nome in Codice', coverColor: 'rose', coverIcon: 'cards', imageId: null, imageUrl: '', players: '4–8 gioc.', duration: "15'", notes: 'Associazioni di parole', updatedAt: now },
+          { id: 'carcassonne', barcode: '8000000000035', title: 'Carcassonne', coverColor: 'amber', coverIcon: 'tiles', imageId: null, imageUrl: '', players: '2–5 gioc.', duration: "35'", notes: 'Piazzamento tessere e strategia', updatedAt: now },
+          { id: 'azul', barcode: '8000000000042', title: 'Azul', coverColor: 'cyan', coverIcon: 'tiles', imageId: null, imageUrl: '', players: '2–4 gioc.', duration: "35'", notes: 'Logica visiva e pattern', updatedAt: now },
+          { id: 'dobble', barcode: '8000000000059', title: 'Dobble', coverColor: 'orange', coverIcon: 'bolt', imageId: null, imageUrl: '', players: '2–8 gioc.', duration: "10'", notes: 'Colpo d’occhio e riflessi', updatedAt: now },
+          { id: 'ticket-to-ride', barcode: '8000000000066', title: 'Ticket to Ride', coverColor: 'indigo', coverIcon: 'compass', imageId: null, imageUrl: '', players: '2–5 gioc.', duration: "45'", notes: 'Geografia e pianificazione', updatedAt: now },
+          { id: '7-wonders', barcode: '8000000000073', title: '7 Wonders', coverColor: 'emerald', coverIcon: 'crown', imageId: null, imageUrl: '', players: '3–7 gioc.', duration: "30'", notes: 'Draft e civiltà antiche', updatedAt: now },
+          { id: 'cortex', barcode: '8000000000080', title: 'Cortex', coverColor: 'slate', coverIcon: 'dice', imageId: null, imageUrl: '', players: '2–6 gioc.', duration: "15'", notes: 'Sfide logiche e memoria', updatedAt: now },
+        ];
+      }
+
+      function createDemoSession() {
+        return {
+          className: '2ª B',
+          date: getTodayISO(),
+          demoBannerDismissed: false,
+          timer: { durationSec: 20 * 60, remainingSec: 20 * 60, running: false, endAt: null },
+          groups: {
+            rubino: {
+              current: { entryId: 'e1', gameId: 'nome-in-codice', startTime: '10:15' },
+              history: [
+                { entryId: 'h1', gameId: 'dobble', startTime: '09:05', endTime: '09:30' },
+                { entryId: 'h2', gameId: 'cortex', startTime: '09:35', endTime: '10:10' },
+              ]
+            },
+            smeraldo: {
+              current: { entryId: 'e2', gameId: 'carcassonne', startTime: '10:10' },
+              history: [
+                { entryId: 'h3', gameId: '7-wonders', startTime: '09:10', endTime: '10:00' },
+              ]
+            },
+            zaffiro: {
+              current: { entryId: 'e3', gameId: 'azul', startTime: '10:20' },
+              history: [
+                { entryId: 'h4', gameId: 'ticket-to-ride', startTime: '09:05', endTime: '09:50' },
+                { entryId: 'h5', gameId: 'dobble', startTime: '09:55', endTime: '10:15' },
+              ]
+            },
+            quarzo: {
+              current: { entryId: 'e4', gameId: 'dixit', startTime: '10:18' },
+              history: [
+                { entryId: 'h6', gameId: 'cortex', startTime: '09:15', endTime: '09:40' },
+                { entryId: 'h7', gameId: 'nome-in-codice', startTime: '09:45', endTime: '10:12' },
+              ]
+            }
+          }
+        };
+      }
+
+      function createEmptySession() {
+        return {
+          className: (state.session && state.session.className) ? state.session.className : '2ª B',
+          date: getTodayISO(),
+          demoBannerDismissed: true,
+          timer: { durationSec: 20 * 60, remainingSec: 20 * 60, running: false, endAt: null },
+          groups: {
+            rubino: { current: null, history: [] },
+            smeraldo: { current: null, history: [] },
+            zaffiro: { current: null, history: [] },
+            quarzo: { current: null, history: [] },
+          }
+        };
+      }
+
+      // =========================================================================
+      // ARCHIVIAZIONE LOCALE + SINCRONIZZAZIONE CLOUD DINAMICA (opzionale)
+      // =========================================================================
+      var LS_PREFIX = 'bgl_panzacchi_' + roomCode + '_';
+
+      function saveLocal() {
+        try {
+          window.localStorage.setItem(LS_PREFIX + 'session', JSON.stringify(state.session));
+          window.localStorage.setItem(LS_PREFIX + 'catalog', JSON.stringify(state.catalog));
+          window.localStorage.setItem(LS_PREFIX + 'images', JSON.stringify(state.gameImages));
+        } catch (e) {
+          console.warn('localStorage non disponibile o pieno:', e);
+        }
+      }
+
+      function loadLocal() {
+        try {
+          var s = window.localStorage.getItem(LS_PREFIX + 'session');
+          var c = window.localStorage.getItem(LS_PREFIX + 'catalog');
+          var im = window.localStorage.getItem(LS_PREFIX + 'images');
+          if (s) {
+            var parsedS = JSON.parse(s);
+            if (parsedS && typeof parsedS === 'object' && parsedS.groups) {
+              state.session = parsedS;
+            }
+          }
+          if (c) {
+            var parsedC = JSON.parse(c);
+            if (Array.isArray(parsedC)) state.catalog = parsedC;
+          }
+          if (im) {
+            var parsedI = JSON.parse(im);
+            if (parsedI && typeof parsedI === 'object') state.gameImages = parsedI;
+          }
+        } catch (e) {
+          console.warn('Errore lettura localStorage:', e);
+        }
+      }
+
+      function ensureInitialData() {
+        if (!Array.isArray(state.catalog) || state.catalog.length === 0) {
+          state.catalog = createDemoCatalog();
+        }
+        if (!state.session || !state.session.groups) {
+          state.session = createDemoSession();
+        }
+        GROUPS.forEach(function (g) {
+          if (!state.session.groups[g.id]) {
+            state.session.groups[g.id] = { current: null, history: [] };
+          }
+        });
+        if (!state.gameImages || typeof state.gameImages !== 'object') {
+          state.gameImages = {};
+        }
+      }
+
+      async function persistSession() {
+        saveLocal();
+        renderAll();
+        if (state.syncMode === 'live' && db && currentUser && fbApi) {
+          try {
+            var ref = fbApi.doc(db, 'artifacts', appId, 'public', 'data', 'sessions_' + roomCode, 'active');
+            await fbApi.setDoc(ref, state.session);
+          } catch (err) {
+            console.error('Errore salvataggio sessione cloud:', err);
+          }
+        }
+      }
+
+      async function persistCatalogItem(item) {
+        var idx = state.catalog.findIndex(function (g) { return g.id === item.id; });
+        if (idx >= 0) state.catalog[idx] = item;
+        else state.catalog.push(item);
+        saveLocal();
+        renderAll();
+        if (state.syncMode === 'live' && db && currentUser && fbApi) {
+          try {
+            var ref = fbApi.doc(db, 'artifacts', appId, 'public', 'data', 'catalog_' + roomCode, item.id);
+            await fbApi.setDoc(ref, item);
+          } catch (err) {
+            console.error('Errore salvataggio gioco cloud:', err);
+          }
+        }
+      }
+
+      async function removeCatalogItem(gameId) {
+        state.catalog = state.catalog.filter(function (g) { return g.id !== gameId; });
+        saveLocal();
+        renderAll();
+        if (state.syncMode === 'live' && db && currentUser && fbApi) {
+          try {
+            var ref = fbApi.doc(db, 'artifacts', appId, 'public', 'data', 'catalog_' + roomCode, gameId);
+            await fbApi.deleteDoc(ref);
+          } catch (err) {
+            console.error('Errore rimozione gioco cloud:', err);
+          }
+        }
+      }
+
+      async function persistGameImage(imageId, dataUrl) {
+        state.gameImages[imageId] = dataUrl;
+        saveLocal();
+        renderAll();
+        if (state.syncMode === 'live' && db && currentUser && fbApi) {
+          try {
+            var ref = fbApi.doc(db, 'artifacts', appId, 'public', 'data', 'gameImages_' + roomCode, imageId);
+            await fbApi.setDoc(ref, { dataUrl: dataUrl, updatedAt: Date.now() });
+          } catch (err) {
+            console.error('Errore salvataggio immagine cloud:', err);
+          }
+        }
+      }
+
+      async function initFirebase() {
+        // Solo se l'ambiente ospitante fornisce __firebase_config
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          setSyncUI('local');
+          return;
+        }
+
+        try {
+          var firebaseConfig = typeof __firebase_config === 'string'
+            ? JSON.parse(__firebase_config)
+            : __firebase_config;
+
+          var modules = await Promise.all([
+            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
+            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
+            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
+          ]);
+
+          var appMod = modules[0];
+          var authMod = modules[1];
+          var fsMod = modules[2];
+
+          var app = appMod.initializeApp(firebaseConfig);
+          auth = authMod.getAuth(app);
+          db = fsMod.getFirestore(app);
+          fbApi = { doc: fsMod.doc, setDoc: fsMod.setDoc, deleteDoc: fsMod.deleteDoc };
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            await authMod.signInWithCustomToken(auth, __initial_auth_token);
+          } else {
+            await authMod.signInAnonymously(auth);
+          }
+          currentUser = auth.currentUser;
+          if (!currentUser) throw new Error('Autenticazione non riuscita');
+
+          state.syncMode = 'live';
+          setSyncUI('live');
+
+          // 1. Ascolto sessione attiva
+          var sessionRef = fsMod.doc(db, 'artifacts', appId, 'public', 'data', 'sessions_' + roomCode, 'active');
+          fsMod.onSnapshot(sessionRef, function (snap) {
+            if (snap.exists()) {
+              var remote = snap.data();
+              if (remote && remote.groups) {
+                state.session = remote;
+                ensureInitialData();
+                saveLocal();
+                renderAll();
+              }
+            } else {
+              persistSession();
+            }
+          }, function (err) {
+            console.error('Snapshot sessione errore:', err);
+            setSyncUI('local');
+          });
+
+          // 2. Ascolto catalogo (nessun orderBy/where complesso)
+          var catCol = fsMod.collection(db, 'artifacts', appId, 'public', 'data', 'catalog_' + roomCode);
+          fsMod.onSnapshot(catCol, function (snap) {
+            var list = [];
+            snap.forEach(function (d) { list.push(d.data()); });
+            if (list.length > 0) {
+              list.sort(function (a, b) { return String(a.title || '').localeCompare(String(b.title || ''), 'it'); });
+              state.catalog = list;
+              saveLocal();
+              renderAll();
+            } else {
+              createDemoCatalog().forEach(function (item) { persistCatalogItem(item); });
+            }
+          }, function (err) {
+            console.error('Snapshot catalogo errore:', err);
+          });
+
+          // 3. Ascolto immagini giochi
+          var imgCol = fsMod.collection(db, 'artifacts', appId, 'public', 'data', 'gameImages_' + roomCode);
+          fsMod.onSnapshot(imgCol, function (snap) {
+            var imgs = Object.assign({}, state.gameImages);
+            snap.forEach(function (d) {
+              var data = d.data();
+              if (data && data.dataUrl) imgs[d.id] = data.dataUrl;
+            });
+            state.gameImages = imgs;
+            saveLocal();
+            renderAll();
+          }, function (err) {
+            console.error('Snapshot immagini errore:', err);
+          });
+        } catch (e) {
+          console.warn('Modalità locale attiva (cloud non disponibile):', e);
+          state.syncMode = 'local';
+          setSyncUI('local');
+        }
+      }
+
+      function setSyncUI(mode) {
+        var limBadge = document.getElementById('sync-badge-lim');
+        var rDot = document.getElementById('regia-sync-dot');
+        var rTxt = document.getElementById('regia-sync-text');
+        if (mode === 'live') {
+          if (limBadge) {
+            limBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
+            limBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 live-dot"></span><span>Live</span>';
+          }
+          if (rDot) rDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 live-dot';
+          if (rTxt) rTxt.textContent = 'Live';
+        } else {
+          if (limBadge) {
+            limBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
+            limBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>Locale</span>';
+          }
+          if (rDot) rDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500';
+          if (rTxt) rTxt.textContent = 'Locale';
+        }
+      }
+
+      // =========================================================================
+      // GRAFICA SVG, COPERTINE & FALLBACK
+      // =========================================================================
+      function getGemSVG(groupId, cls) {
+        var c = cls || 'w-5 h-5';
+        if (groupId === 'rubino') {
+          return '<svg class="' + c + '" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12l4 6-10 12L2 9l4-6zm2.2 2L5.5 9h13l-2.7-4H8.2z"/></svg>';
+        }
+        if (groupId === 'smeraldo') {
+          return '<svg class="' + c + '" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h10l4 5v10l-4 5H7l-4-5V7l4-5zm1.5 3L6 8.1v7.8L8.5 19h7l2.5-3.1V8.1L15.5 5h-7z"/></svg>';
+        }
+        if (groupId === 'zaffiro') {
+          return '<svg class="' + c + '" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4 9l8 13 8-13-8-7zm0 3.2L16.8 9 12 16.8 7.2 9 12 5.2z"/></svg>';
+        }
+        return '<svg class="' + c + '" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.5 5L21 9l-5 4 1.5 7L12 16.5 6.5 20 8 13 3 9l5.5-2L12 2z"/></svg>';
+      }
+
+      function getCoverIconPath(icon) {
+        switch (icon) {
+          case 'dice': return '<rect x="4" y="4" width="16" height="16" rx="3" stroke="white" stroke-width="2" fill="none"/><circle cx="8.5" cy="8.5" r="1.5" fill="white"/><circle cx="15.5" cy="15.5" r="1.5" fill="white"/><circle cx="12" cy="12" r="1.5" fill="white"/>';
+          case 'pawn': return '<circle cx="12" cy="7" r="3.5" fill="white"/><path d="M7 20c0-3 2.2-5 5-5s5 2 5 5H7z" fill="white"/><rect x="8.5" y="11" width="7" height="2" rx="1" fill="white"/>';
+          case 'cards': return '<rect x="4" y="6" width="11" height="14" rx="2" fill="white" fill-opacity="0.85" transform="rotate(-10 9 13)"/><rect x="9" y="4" width="11" height="14" rx="2" fill="white" stroke="rgba(0,0,0,0.15)" stroke-width="1"/>';
+          case 'compass': return '<circle cx="12" cy="12" r="8.5" stroke="white" stroke-width="2" fill="none"/><polygon points="12,6 14.5,12 12,18 9.5,12" fill="white"/>';
+          case 'tiles': return '<rect x="3" y="3" width="8" height="8" rx="1.5" fill="white"/><rect x="13" y="3" width="8" height="8" rx="1.5" fill="white" fill-opacity="0.7"/><rect x="3" y="13" width="8" height="8" rx="1.5" fill="white" fill-opacity="0.7"/><rect x="13" y="13" width="8" height="8" rx="1.5" fill="white"/>';
+          case 'crown': return '<path d="M3 18l2-10 4.5 4L12 6l2.5 6L19 8l2 10H3z" fill="white"/>';
+          case 'bolt': return '<polygon points="13,2 4,14 11,14 10,22 20,10 13,10" fill="white"/>';
+          default: return '<path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z" fill="white"/>';
+        }
+      }
+
+      function generateSVGCover(game) {
+        var col = COVER_COLORS.find(function (c) { return c.id === (game && game.coverColor); }) || COVER_COLORS[0];
+        var title = String((game && game.title) ? game.title : 'Nuovo Gioco').slice(0, 26);
+        var initials = title.split(/\s+/).slice(0, 2).map(function (w) { return w[0] || ''; }).join('').toUpperCase();
+        var iconSVG = getCoverIconPath((game && game.coverIcon) ? game.coverIcon : 'star');
+        var safeId = String((game && game.id) ? game.id : 'x').replace(/[^a-zA-Z0-9_-]/g, '_');
+        var svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">' +
+            '<defs>' +
+              '<linearGradient id="g_' + safeId + '" x1="0%" y1="0%" x2="100%" y2="100%">' +
+                '<stop offset="0%" stop-color="' + col.c1 + '"/>' +
+                '<stop offset="100%" stop-color="' + col.c2 + '"/>' +
+              '</linearGradient>' +
+            '</defs>' +
+            '<rect width="480" height="300" fill="url(#g_' + safeId + ')"/>' +
+            '<circle cx="420" cy="40" r="110" fill="white" fill-opacity="0.08"/>' +
+            '<circle cx="60" cy="270" r="95" fill="white" fill-opacity="0.07"/>' +
+            '<g transform="translate(192, 58) scale(4)">' + iconSVG + '</g>' +
+            '<text x="240" y="218" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-weight="800" font-size="30" fill="white" letter-spacing="-0.5">' + escapeXML(title) + '</text>' +
+            '<text x="240" y="250" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="14" fill="white" fill-opacity="0.72" letter-spacing="2">' + escapeXML(initials) + ' · GIOCO DA TAVOLO</text>' +
+          '</svg>';
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      }
+
+      function getGameImageSrc(game) {
+        if (game && game.imageId && state.gameImages[game.imageId]) {
+          return state.gameImages[game.imageId];
+        }
+        var safeUrl = game ? sanitizeImageUrl(game.imageUrl) : '';
+        if (safeUrl) return safeUrl;
+        return generateSVGCover(game);
+      }
+
+      function findGame(gameId) {
+        return state.catalog.find(function (g) { return g.id === gameId; }) || {
+          id: gameId,
+          title: 'Gioco rimosso',
+          coverColor: 'slate',
+          coverIcon: 'dice',
+          imageId: null,
+          imageUrl: ''
+        };
+      }
+
+      // Hook chiamati dal gestore sincrono in <head>
+      window.__applyGameFallbackCover = function (imgEl, gameId) {
+        if (!imgEl) return;
+        imgEl.src = generateSVGCover(findGame(gameId));
+      };
+
+      window.__applyNewGamePreviewFallback = function (imgEl) {
+        if (!imgEl) return;
+        var titleInput = document.getElementById('ng-title');
+        var title = (titleInput && titleInput.value.trim()) ? titleInput.value.trim() : 'Nuovo Gioco';
+        imgEl.src = generateSVGCover({
+          id: 'preview_new',
+          title: title,
+          coverColor: state.newGameDraft.coverColor,
+          coverIcon: state.newGameDraft.coverIcon
+        });
+        var status = document.getElementById('ng-image-status');
+        if (status) {
+          status.textContent = 'Impossibile caricare il link web: verrà usata la copertina SVG o scegli un file dalla Galleria.';
+          status.className = 'text-[11px] font-semibold text-amber-600 dark:text-amber-400';
+        }
+      };
+
+      // =========================================================================
+      // AUDIO & TOAST
+      // =========================================================================
+      function playBeep(freq, dur) {
+        try {
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          var ctx = new AudioCtx();
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq || 880;
+          gain.gain.setValueAtTime(0.12, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (dur || 0.12));
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + (dur || 0.12));
+        } catch (_) {}
+      }
+
+      function playBell() {
+        playBeep(660, 0.35);
+        setTimeout(function () { playBeep(880, 0.5); }, 180);
+      }
+
+      function showToast(msg, type) {
+        var container = document.getElementById('toast-container');
+        if (!container) return;
+        var el = document.createElement('div');
+        var bg = type === 'error' ? 'bg-rose-600' : type === 'info' ? 'bg-slate-800' : 'bg-emerald-600';
+        el.className = bg + ' text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold pointer-events-auto card-pop';
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(function () {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s';
+          setTimeout(function () { el.remove(); }, 260);
+        }, 2500);
+      }
+
+      // =========================================================================
+      // RENDER: SCHERMATA LIM
+      // =========================================================================
+      function renderLIM() {
+        if (!state.session) return;
+        var s = state.session;
+
+        var roomEl = document.getElementById('lim-room-label');
+        if (roomEl) roomEl.textContent = state.roomCode;
+
+        var clsInput = document.getElementById('lim-class-input');
+        if (clsInput && document.activeElement !== clsInput) clsInput.value = s.className || '2ª B';
+
+        var dateInput = document.getElementById('lim-date-input');
+        if (dateInput) dateInput.value = s.date || getTodayISO();
+
+        var dateDisp = document.getElementById('lim-date-display');
+        if (dateDisp) dateDisp.textContent = formatItalianDate(s.date || getTodayISO());
+
+        var banner = document.getElementById('demo-banner');
+        if (banner) banner.classList.toggle('hidden', !!s.demoBannerDismissed);
+
+        renderTimerDisplay();
+
+        var main = document.getElementById('lim-main-grid');
+        if (!main) return;
+
+        main.innerHTML = GROUPS.map(function (g) {
+          var gData = (s.groups && s.groups[g.id]) ? s.groups[g.id] : { current: null, history: [] };
+          var current = gData.current;
+          var history = (gData.history || []).slice().reverse();
+
+          var currentHTML = '';
+          if (current) {
+            var game = findGame(current.gameId);
+            var elapsed = diffMinutes(current.startTime, null);
+            var imgSrc = getGameImageSrc(game);
+            currentHTML =
+              '<div class="group relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 border-t-4 ' + g.topBorder + ' shadow-card hover:shadow-card-lg transition-all overflow-hidden card-pop">' +
+                '<div class="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2">' +
+                  '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider ' + g.badgeClass + '">' +
+                    '<span class="w-2 h-2 rounded-full live-dot" style="background:' + g.accentHex + '"></span>' +
+                    'In corso' +
+                  '</span>' +
+                  '<div class="text-right leading-tight">' +
+                    '<div class="text-xs font-extrabold text-slate-900 dark:text-white tabular-nums">Inizio ' + escapeXML(current.startTime || '--:--') + '</div>' +
+                    (elapsed !== null ? '<div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">' + elapsed + ' min</div>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<div class="relative mx-3 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 aspect-[16/10] shadow-inner">' +
+                  '<img src="' + escapeXML(imgSrc) + '" alt="' + escapeXML(game.title) + '" data-game-id="' + escapeXML(game.id) + '" class="w-full h-full object-cover" />' +
+                  '<button type="button" onclick="triggerPhotoReplace(\'' + escapeXML(game.id) + '\')" class="no-print absolute bottom-2 right-2 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1 shadow">' +
+                    '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">' +
+                      '<path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />' +
+                      '<path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />' +
+                    '</svg>' +
+                    'Foto' +
+                  '</button>' +
+                '</div>' +
+                '<div class="p-3.5 pt-3 space-y-2">' +
+                  '<h3 class="text-lg xl:text-xl font-extrabold leading-snug text-slate-900 dark:text-white">' + escapeXML(game.title) + '</h3>' +
+                  ((game.players || game.duration) ? (
+                    '<div class="flex flex-wrap gap-1.5">' +
+                      (game.players ? '<span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">' + escapeXML(game.players) + '</span>' : '') +
+                      (game.duration ? '<span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">' + escapeXML(game.duration) + '</span>' : '') +
+                    '</div>'
+                  ) : '') +
+                  '<div class="no-print pt-1 flex items-center gap-1.5 border-t border-slate-100 dark:border-slate-800">' +
+                    '<button type="button" onclick="openAssignModal(\'' + g.id + '\')" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition">Cambia</button>' +
+                    '<button type="button" onclick="finishCurrentGame(\'' + g.id + '\')" class="flex-1 py-1.5 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition">Concludi</button>' +
+                    '<button type="button" onclick="openEditCurrentTimeModal(\'' + g.id + '\')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition" title="Modifica orario">' +
+                      '<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>' +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>';
+          } else {
+            currentHTML =
+              '<button type="button" onclick="openAssignModal(\'' + g.id + '\')" class="w-full py-10 px-4 rounded-2xl border-2 border-dashed ' + g.borderClass + ' bg-white/60 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-900 transition flex flex-col items-center justify-center gap-2 text-center">' +
+                '<div class="w-11 h-11 rounded-full ' + g.badgeClass + ' flex items-center justify-center">' +
+                  '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>' +
+                '</div>' +
+                '<span class="text-sm font-bold text-slate-700 dark:text-slate-200">Nessun gioco in corso</span>' +
+                '<span class="text-xs text-slate-500 dark:text-slate-400">Scansiona dallo smartphone o clicca +</span>' +
+              '</button>';
+          }
+
+          var historyHTML = history.length === 0
+            ? '<p class="text-xs text-slate-400 dark:text-slate-500 text-center py-3">Nessun gioco ancora concluso</p>'
+            : history.map(function (h, i) {
+                var game = findGame(h.gameId);
+                var imgSrc = getGameImageSrc(game);
+                var dur = diffMinutes(h.startTime, h.endTime);
+                var scalePad = i === 0 ? 'p-2.5' : i === 1 ? 'p-2 opacity-95' : 'p-1.5 opacity-85';
+                var thumbSize = i === 0 ? 'w-14 h-10' : 'w-11 h-8';
+                var titleSize = i === 0 ? 'text-sm font-bold' : 'text-xs font-bold';
+                return (
+                  '<div class="group flex items-center gap-2.5 bg-white/90 dark:bg-slate-900/80 rounded-xl border border-slate-200/70 dark:border-slate-800 ' + scalePad + ' shadow-sm hover:shadow transition">' +
+                    '<img src="' + escapeXML(imgSrc) + '" alt="' + escapeXML(game.title) + '" data-game-id="' + escapeXML(game.id) + '" class="' + thumbSize + ' rounded-lg object-cover shrink-0 bg-slate-200 dark:bg-slate-800" />' +
+                    '<div class="min-w-0 flex-1">' +
+                      '<div class="' + titleSize + ' text-slate-800 dark:text-slate-100 truncate">' + escapeXML(game.title) + '</div>' +
+                      '<div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">' +
+                        escapeXML(h.startTime || '--:--') + ' – ' + escapeXML(h.endTime || '--:--') + (dur !== null ? ' · ' + dur + "'" : '') +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="no-print flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">' +
+                      '<button type="button" onclick="restoreHistoryGame(\'' + g.id + '\', \'' + escapeXML(h.entryId) + '\')" class="p-1 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-600 dark:text-blue-400" title="Ripristina come corrente">' +
+                        '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" /></svg>' +
+                      '</button>' +
+                      '<button type="button" onclick="deleteHistoryEntry(\'' + g.id + '\', \'' + escapeXML(h.entryId) + '\')" class="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-500" title="Elimina">' +
+                        '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>' +
+                      '</button>' +
+                    '</div>' +
+                  '</div>'
+                );
+              }).join('');
+
+          return (
+            '<section class="flex flex-col rounded-2xl border ' + g.borderClass + ' ' + g.bgClass + ' overflow-hidden shadow-sm">' +
+              '<div class="px-4 py-3 text-white flex items-center justify-between gap-2" style="background:' + g.headerGrad + '">' +
+                '<div class="flex items-center gap-2.5 min-w-0">' +
+                  '<div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">' + getGemSVG(g.id, 'w-5 h-5') + '</div>' +
+                  '<div class="leading-tight min-w-0">' +
+                    '<div class="text-[10px] font-bold uppercase tracking-[0.16em] text-white/80">Cerchia</div>' +
+                    '<div class="text-lg xl:text-xl font-extrabold tracking-tight truncate">' + g.label + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  '<span class="px-2 py-0.5 rounded-full bg-white/20 text-xs font-extrabold tabular-nums" title="Giochi conclusi">' + history.length + '</span>' +
+                  '<button type="button" onclick="openAssignModal(\'' + g.id + '\')" class="no-print w-8 h-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center transition" title="Assegna o cambia gioco">' +
+                    '<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="p-3 space-y-4">' +
+                currentHTML +
+                '<div class="space-y-2">' +
+                  '<div class="flex items-center justify-between px-1">' +
+                    '<span class="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Già giocati</span>' +
+                    '<span class="text-[10px] font-bold text-slate-400 dark:text-slate-500">' + history.length + '</span>' +
+                  '</div>' +
+                  '<div class="space-y-1.5">' + historyHTML + '</div>' +
+                '</div>' +
+              '</div>' +
+            '</section>'
+          );
+        }).join('');
+      }
+
+      // =========================================================================
+      // RENDER: MODALITÀ REGIA (SMARTPHONE)
+      // =========================================================================
+      function renderRegia() {
+        if (!state.session) return;
+        var clsLbl = document.getElementById('regia-class-label');
+        if (clsLbl) clsLbl.textContent = state.session.className || '2ª B';
+        var clsInp = document.getElementById('regia-class-input');
+        if (clsInp && document.activeElement !== clsInp) clsInp.value = state.session.className || '2ª B';
+        var dateInp = document.getElementById('regia-date-input');
+        if (dateInp) dateInp.value = state.session.date || getTodayISO();
+        var roomInp = document.getElementById('regia-room-input');
+        if (roomInp && document.activeElement !== roomInp) roomInp.value = state.roomCode;
+
+        // Selettore 2x2
+        var sel = document.getElementById('regia-group-selector');
+        if (sel) {
+          sel.innerHTML = GROUPS.map(function (g) {
+            var isSel = state.selectedRegiaGroup === g.id;
+            var curr = state.session.groups && state.session.groups[g.id] && state.session.groups[g.id].current;
+            var currTitle = curr ? findGame(curr.gameId).title : 'Libero';
+            return (
+              '<button type="button" onclick="selectRegiaGroup(\'' + g.id + '\')" class="relative rounded-2xl p-3.5 text-left transition-all active:scale-[0.97] ' + (isSel ? 'ring-4 ring-offset-2 ring-slate-900 dark:ring-white shadow-card-lg' : 'opacity-85 hover:opacity-100') + '" style="background:' + g.headerGrad + '; color:white;">' +
+                '<div class="flex items-center justify-between">' +
+                  getGemSVG(g.id, 'w-5 h-5') +
+                  (isSel ? '<span class="px-1.5 py-0.5 rounded bg-white/25 text-[9px] font-extrabold uppercase">Attiva</span>' : '') +
+                '</div>' +
+                '<div class="mt-2 text-base font-extrabold tracking-tight">' + g.label + '</div>' +
+                '<div class="text-[11px] font-medium text-white/85 truncate">' + escapeXML(currTitle) + '</div>' +
+              '</button>'
+            );
+          }).join('');
+        }
+
+        // Tab 2: Cerchie
+        var groupsTab = document.getElementById('regia-tab-groups');
+        if (groupsTab) {
+          groupsTab.innerHTML = GROUPS.map(function (g) {
+            var gData = (state.session.groups && state.session.groups[g.id]) ? state.session.groups[g.id] : { current: null, history: [] };
+            var curr = gData.current;
+            var game = curr ? findGame(curr.gameId) : null;
+            return (
+              '<div class="bg-white dark:bg-slate-900 rounded-2xl border ' + g.borderClass + ' overflow-hidden shadow-sm">' +
+                '<div class="px-3.5 py-2 text-white flex items-center justify-between" style="background:' + g.headerGrad + '">' +
+                  '<div class="flex items-center gap-2 font-extrabold text-sm">' +
+                    getGemSVG(g.id, 'w-4 h-4') +
+                    '<span>' + g.fullName + '</span>' +
+                  '</div>' +
+                  '<span class="text-[11px] font-bold bg-white/20 px-2 py-0.5 rounded-full">' + (gData.history || []).length + ' fatti</span>' +
+                '</div>' +
+                '<div class="p-3 flex items-center gap-3">' +
+                  (game ? (
+                    '<img src="' + escapeXML(getGameImageSrc(game)) + '" data-game-id="' + escapeXML(game.id) + '" alt="' + escapeXML(game.title) + '" class="w-16 h-12 rounded-xl object-cover shrink-0 bg-slate-200" />' +
+                    '<div class="min-w-0 flex-1">' +
+                      '<div class="font-extrabold text-sm text-slate-900 dark:text-white truncate">' + escapeXML(game.title) + '</div>' +
+                      '<div class="text-xs font-semibold text-slate-500 tabular-nums">Inizio ' + escapeXML(curr.startTime || '--:--') + '</div>' +
+                    '</div>'
+                  ) : '<div class="flex-1 text-sm text-slate-400 font-semibold py-2">Nessun gioco attivo</div>') +
+                '</div>' +
+                '<div class="px-3 pb-3 grid grid-cols-2 gap-2">' +
+                  '<button type="button" onclick="openAssignModal(\'' + g.id + '\')" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">' + (game ? 'Cambia Gioco' : 'Assegna Gioco') + '</button>' +
+                  (game
+                    ? '<button type="button" onclick="triggerPhotoReplace(\'' + escapeXML(game.id) + '\')" class="py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold">Foto / Link</button>'
+                    : '<button type="button" disabled class="py-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-400 text-xs font-bold">—</button>') +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        }
+
+        renderRegiaCatalog();
+        renderTimerDisplay();
+      }
+
+      window.renderRegiaCatalog = function () {
+        var q = ((document.getElementById('regia-catalog-search') || {}).value || '').toLowerCase().trim();
+        var list = state.catalog.filter(function (g) {
+          return !q || String(g.title || '').toLowerCase().indexOf(q) !== -1 || String(g.barcode || '').indexOf(q) !== -1;
+        });
+        var container = document.getElementById('regia-catalog-list');
+        if (!container) return;
+        if (list.length === 0) {
+          container.innerHTML = '<p class="text-center text-sm text-slate-400 py-8">Nessun gioco trovato.</p>';
+          return;
+        }
+        container.innerHTML = list.map(function (g) {
+          return (
+            '<div class="bg-white dark:bg-slate-900 rounded-2xl p-2.5 border border-slate-200 dark:border-slate-800 flex items-center gap-3 shadow-sm">' +
+              '<img src="' + escapeXML(getGameImageSrc(g)) + '" data-game-id="' + escapeXML(g.id) + '" alt="' + escapeXML(g.title) + '" class="w-16 h-11 rounded-xl object-cover shrink-0 bg-slate-200" />' +
+              '<div class="min-w-0 flex-1">' +
+                '<div class="font-extrabold text-sm text-slate-900 dark:text-white truncate">' + escapeXML(g.title) + '</div>' +
+                '<div class="text-[11px] text-slate-500 font-mono truncate">' + escapeXML(g.barcode || 'Nessun codice') + '</div>' +
+              '</div>' +
+              '<div class="flex items-center gap-1">' +
+                '<button type="button" onclick="triggerPhotoReplace(\'' + escapeXML(g.id) + '\')" class="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400" title="Cambia immagine">' +
+                  '<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' +
+                '</button>' +
+                '<button type="button" onclick="openEditGameModal(\'' + escapeXML(g.id) + '\')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" title="Modifica">' +
+                  '<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>' +
+                '</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      };
+
+      function renderAll() {
+        if (state.mode === 'lim') renderLIM();
+        else renderRegia();
+      }
+
+      // =========================================================================
+      // MODALITÀ & SCHEDE
+      // =========================================================================
+      window.switchMode = function (mode) {
+        state.mode = mode === 'regia' ? 'regia' : 'lim';
+        try { window.location.hash = state.mode; } catch (_) {}
+        var vLim = document.getElementById('view-lim');
+        var vReg = document.getElementById('view-regia');
+        if (vLim) vLim.classList.toggle('hidden', state.mode !== 'lim');
+        if (vReg) vReg.classList.toggle('hidden', state.mode !== 'regia');
+        if (state.mode !== 'regia') stopBarcodeScanner();
+        renderAll();
+      };
+
+      window.switchRegiaTab = function (tab) {
+        state.regiaTab = tab;
+        ['scan', 'groups', 'catalog', 'session'].forEach(function (t) {
+          var el = document.getElementById('regia-tab-' + t);
+          if (el) el.classList.toggle('hidden', t !== tab);
+        });
+        document.querySelectorAll('.regia-nav-btn').forEach(function (btn) {
+          var active = btn.dataset.tab === tab;
+          btn.className = 'regia-nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl ' + (active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400');
+        });
+        if (tab !== 'scan') stopBarcodeScanner();
+        renderRegia();
+      };
+
+      window.selectRegiaGroup = function (groupId) {
+        state.selectedRegiaGroup = groupId;
+        renderRegia();
+      };
+
+      // =========================================================================
+      // TIMER
+      // =========================================================================
+      function getRemainingSec() {
+        var t = state.session && state.session.timer;
+        if (!t) return 20 * 60;
+        if (t.running && t.endAt) {
+          return Math.max(0, Math.round((t.endAt - Date.now()) / 1000));
+        }
+        return t.remainingSec != null ? t.remainingSec : (t.durationSec != null ? t.durationSec : 20 * 60);
+      }
+
+      function renderTimerDisplay() {
+        var rem = getRemainingSec();
+        var mm = String(Math.floor(rem / 60)).padStart(2, '0');
+        var ss = String(rem % 60).padStart(2, '0');
+        var txt = mm + ':' + ss;
+        var elLim = document.getElementById('lim-timer-display');
+        var elReg = document.getElementById('regia-timer-display');
+        if (elLim) {
+          elLim.textContent = txt;
+          elLim.classList.toggle('text-rose-400', rem === 0);
+        }
+        if (elReg) elReg.textContent = txt;
+
+        var running = !!(state.session && state.session.timer && state.session.timer.running);
+        var playIco = document.getElementById('lim-timer-icon-play');
+        var pauseIco = document.getElementById('lim-timer-icon-pause');
+        if (playIco) playIco.classList.toggle('hidden', running);
+        if (pauseIco) pauseIco.classList.toggle('hidden', !running);
+      }
+
+      window.toggleTimer = function () {
+        if (!state.session) return;
+        var t = state.session.timer || { durationSec: 1200, remainingSec: 1200, running: false, endAt: null };
+        if (t.running) {
+          t.remainingSec = getRemainingSec();
+          t.running = false;
+          t.endAt = null;
+        } else {
+          var rem = getRemainingSec() || t.durationSec || 1200;
+          t.running = true;
+          t.endAt = Date.now() + rem * 1000;
+          t.remainingSec = rem;
+        }
+        state.session.timer = t;
+        persistSession();
+      };
+
+      window.resetTimer = function () {
+        if (!state.session) return;
+        var dur = (state.session.timer && state.session.timer.durationSec) || 1200;
+        state.session.timer = { durationSec: dur, remainingSec: dur, running: false, endAt: null };
+        persistSession();
+      };
+
+      window.setTimerPreset = function (min) {
+        if (!state.session) return;
+        var sec = min * 60;
+        state.session.timer = { durationSec: sec, remainingSec: sec, running: false, endAt: null };
+        persistSession();
+      };
+
+      var lastMinute = new Date().getMinutes();
+      setInterval(function () {
+        if (!state.session) return;
+        if (state.session.timer && state.session.timer.running) {
+          var rem = getRemainingSec();
+          renderTimerDisplay();
+          if (rem === 0) {
+            state.session.timer.running = false;
+            state.session.timer.remainingSec = 0;
+            state.session.timer.endAt = null;
+            playBell();
+            showToast('Tempo scaduto!', 'info');
+            persistSession();
+          }
+        }
+        var m = new Date().getMinutes();
+        if (m !== lastMinute) {
+          lastMinute = m;
+          if (state.mode === 'lim') renderLIM();
+        }
+      }, 1000);
+
+      // =========================================================================
+      // AZIONI SESSIONE & GIOCHI
+      // =========================================================================
+      window.updateSessionMeta = function (patch) {
+        if (!state.session) return;
+        state.session = Object.assign({}, state.session, patch);
+        persistSession();
+      };
+
+      window.dismissDemoBanner = function () {
+        if (!state.session) return;
+        state.session.demoBannerDismissed = true;
+        persistSession();
+      };
+
+      window.assignGameToGroup = function (groupId, gameId, startTime) {
+        var g = state.session && state.session.groups && state.session.groups[groupId];
+        if (!g) return;
+        var st = startTime || getNowHHMM();
+        if (g.current) {
+          g.history = g.history || [];
+          g.history.push(Object.assign({}, g.current, { endTime: st }));
+        }
+        g.current = {
+          entryId: 'e_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          gameId: gameId,
+          startTime: st
+        };
+        persistSession();
+        showToast('Assegnato a Cerchia ' + groupId.toUpperCase() + '!');
+        if (navigator.vibrate) { try { navigator.vibrate(40); } catch (_) {} }
+      };
+
+      window.finishCurrentGame = function (groupId) {
+        var g = state.session && state.session.groups && state.session.groups[groupId];
+        if (!g || !g.current) return;
+        g.history = g.history || [];
+        g.history.push(Object.assign({}, g.current, { endTime: getNowHHMM() }));
+        g.current = null;
+        persistSession();
+        showToast('Gioco concluso e spostato nello storico.');
+      };
+
+      window.restoreHistoryGame = function (groupId, entryId) {
+        var g = state.session && state.session.groups && state.session.groups[groupId];
+        if (!g) return;
+        var idx = (g.history || []).findIndex(function (h) { return h.entryId === entryId; });
+        if (idx < 0) return;
+        var item = g.history.splice(idx, 1)[0];
+        if (g.current) {
+          g.history.push(Object.assign({}, g.current, { endTime: getNowHHMM() }));
+        }
+        g.current = { entryId: item.entryId, gameId: item.gameId, startTime: item.startTime || getNowHHMM() };
+        persistSession();
+        showToast('Gioco ripristinato come corrente.');
+      };
+
+      window.deleteHistoryEntry = function (groupId, entryId) {
+        var g = state.session && state.session.groups && state.session.groups[groupId];
+        if (!g) return;
+        g.history = (g.history || []).filter(function (h) { return h.entryId !== entryId; });
+        persistSession();
+      };
+
+      // =========================================================================
+      // COMPRESSIONE FOTO (CANVAS), GALLERIA & LINK IMMAGINE (URL)
+      // =========================================================================
+      function compressImageFile(file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onerror = reject;
+          reader.onload = function (ev) {
+            var img = new Image();
+            img.onerror = reject;
+            img.onload = function () {
+              var MAX = 480;
+              var w = img.width;
+              var h = img.height;
+              if (w > h && w > MAX) { h = Math.round(h * MAX / w); w = MAX; }
+              else if (h >= w && h > MAX) { w = Math.round(w * MAX / h); h = MAX; }
+              var canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              var ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.72));
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      window.triggerPhotoReplace = function (gameId) {
+        openPhotoSourceModal(gameId);
+      };
+
+      window.openPhotoSourceModal = function (gameId) {
+        var game = state.catalog.find(function (x) { return x.id === gameId; });
+        if (!game) return;
+        state.photoTargetGameId = gameId;
+        var currentUrl = sanitizeImageUrl(game.imageUrl || '');
+
+        showModal(
+          '<div class="p-5 space-y-4">' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<div class="min-w-0">' +
+                '<h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">Immagine del gioco</h3>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + escapeXML(game.title) + '</p>' +
+              '</div>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+
+            '<div class="rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800 aspect-[16/10] shadow-inner">' +
+              '<img id="ps-preview-img" src="' + escapeXML(getGameImageSrc(game)) + '" alt="' + escapeXML(game.title) + '" data-preview="photo-source" data-target-game-id="' + escapeXML(game.id) + '" class="w-full h-full object-cover" />' +
+            '</div>' +
+
+            '<div class="grid grid-cols-2 gap-2.5">' +
+              '<button type="button" onclick="document.getElementById(\'global-photo-camera\').click()" class="py-3 px-3 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition">' +
+                '<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' +
+                '<span>Scatta foto</span>' +
+              '</button>' +
+              '<button type="button" onclick="document.getElementById(\'global-photo-gallery\').click()" class="py-3 px-3 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold flex items-center justify-center gap-2 transition">' +
+                '<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>' +
+                '<span>Galleria / File</span>' +
+              '</button>' +
+            '</div>' +
+
+            '<div class="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">' +
+              '<label class="text-[11px] font-bold uppercase text-slate-500">Oppure incolla link immagine (URL)</label>' +
+              '<div class="flex items-center gap-2">' +
+                '<input id="ps-url-input" type="url" value="' + escapeXML(currentUrl) + '" placeholder="https://esempio.it/copertina.jpg" onkeydown="if(event.key===\'Enter\') applyPhotoUrlToGame(\'' + escapeXML(game.id) + '\')" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm" />' +
+                '<button type="button" onclick="applyPhotoUrlToGame(\'' + escapeXML(game.id) + '\')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shrink-0">Usa Link</button>' +
+              '</div>' +
+            '</div>' +
+
+            '<button type="button" onclick="resetGamePhoto(\'' + escapeXML(game.id) + '\')" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition">' +
+              'Ripristina copertina SVG predefinita' +
+            '</button>' +
+          '</div>'
+        );
+      };
+
+      window.applyPhotoUrlToGame = async function (gameId) {
+        var inp = document.getElementById('ps-url-input');
+        var raw = inp ? inp.value : '';
+        var safeUrl = sanitizeImageUrl(raw);
+        if (!safeUrl) {
+          showToast('Inserisci un URL valido che inizi con https:// o http://', 'error');
+          return;
+        }
+        var game = state.catalog.find(function (x) { return x.id === gameId; });
+        if (!game) return;
+        await persistCatalogItem(Object.assign({}, game, { imageId: null, imageUrl: safeUrl, updatedAt: Date.now() }));
+        showToast('Link immagine applicato!');
+        closeModal();
+      };
+
+      async function handleGlobalPhotoSelected(e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file || !state.photoTargetGameId) return;
+        try {
+          showToast('Compressione immagine...', 'info');
+          var dataUrl = await compressImageFile(file);
+          var game = state.catalog.find(function (g) { return g.id === state.photoTargetGameId; });
+          if (!game) return;
+          var imageId = game.imageId || ('img_' + game.id + '_' + Date.now());
+          await persistGameImage(imageId, dataUrl);
+          await persistCatalogItem(Object.assign({}, game, { imageId: imageId, imageUrl: '', updatedAt: Date.now() }));
+          showToast('Immagine aggiornata!');
+          closeModal();
+        } catch (err) {
+          console.error(err);
+          showToast('Errore nel caricamento dell\'immagine.', 'error');
+        } finally {
+          state.photoTargetGameId = null;
+        }
+      }
+
+      async function handleNewGamePhotoSelected(e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+          showToast('Compressione immagine...', 'info');
+          var dataUrl = await compressImageFile(file);
+          state.newGameDraft.dataUrl = dataUrl;
+          state.newGameDraft.imageUrl = '';
+          var urlInp = document.getElementById('ng-image-url');
+          if (urlInp) urlInp.value = '';
+          var img = document.getElementById('ng-preview-img');
+          if (img) {
+            img.dataset.fallbackApplied = '';
+            img.src = dataUrl;
+          }
+          var status = document.getElementById('ng-image-status');
+          if (status) {
+            status.textContent = 'Immagine locale pronta (ottimizzata per la LIM).';
+            status.className = 'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+          }
+          var clrBtn = document.getElementById('ng-clear-img-btn');
+          if (clrBtn) clrBtn.classList.remove('hidden');
+        } catch (err) {
+          console.error(err);
+          showToast('Impossibile leggere questa immagine (prova JPG o PNG).', 'error');
+        }
+      }
+
+      window.onNewGameUrlInput = function (val) {
+        if (urlPreviewDebounce) clearTimeout(urlPreviewDebounce);
+        urlPreviewDebounce = setTimeout(function () {
+          var clean = String(val || '').trim();
+          var img = document.getElementById('ng-preview-img');
+          var status = document.getElementById('ng-image-status');
+          var clrBtn = document.getElementById('ng-clear-img-btn');
+          if (!clean) {
+            state.newGameDraft.imageUrl = '';
+            if (!state.newGameDraft.dataUrl) {
+              window.refreshNewGamePreview();
+              if (status) {
+                status.textContent = 'Nessuna foto scelta: verrà usata la copertina SVG.';
+                status.className = 'text-[11px] text-slate-500 dark:text-slate-400';
+              }
+              if (clrBtn) clrBtn.classList.add('hidden');
+            }
+            return;
+          }
+          var safe = sanitizeImageUrl(clean);
+          if (!safe) {
+            if (status) {
+              status.textContent = 'Il link deve iniziare con https:// o http://';
+              status.className = 'text-[11px] font-semibold text-amber-600 dark:text-amber-400';
+            }
+            return;
+          }
+          state.newGameDraft.dataUrl = null;
+          state.newGameDraft.imageUrl = safe;
+          if (img) {
+            img.dataset.fallbackApplied = '';
+            img.src = safe;
+          }
+          if (status) {
+            status.textContent = 'Anteprima da link web.';
+            status.className = 'text-[11px] font-semibold text-blue-600 dark:text-blue-400';
+          }
+          if (clrBtn) clrBtn.classList.remove('hidden');
+        }, 300);
+      };
+
+      window.clearNewGameImage = function () {
+        state.newGameDraft.dataUrl = null;
+        state.newGameDraft.imageUrl = '';
+        var urlInp = document.getElementById('ng-image-url');
+        if (urlInp) urlInp.value = '';
+        var status = document.getElementById('ng-image-status');
+        if (status) {
+          status.textContent = 'Nessuna foto scelta: verrà usata la copertina SVG.';
+          status.className = 'text-[11px] text-slate-500 dark:text-slate-400';
+        }
+        var clrBtn = document.getElementById('ng-clear-img-btn');
+        if (clrBtn) clrBtn.classList.add('hidden');
+        window.refreshNewGamePreview();
+      };
+
+      window.refreshNewGamePreview = function () {
+        if (state.newGameDraft.dataUrl || state.newGameDraft.imageUrl) return;
+        var img = document.getElementById('ng-preview-img');
+        if (!img) return;
+        var titleInp = document.getElementById('ng-title');
+        var title = (titleInp && titleInp.value.trim()) ? titleInp.value.trim() : 'Nuovo Gioco';
+        img.dataset.fallbackApplied = '';
+        img.src = generateSVGCover({
+          id: 'preview_new',
+          title: title,
+          coverColor: state.newGameDraft.coverColor,
+          coverIcon: state.newGameDraft.coverIcon
+        });
+      };
+
+      // =========================================================================
+      // SCANNER CODICI A BARRE (html5-qrcode)
+      // =========================================================================
+      window.startBarcodeScanner = async function () {
+        if (typeof Html5Qrcode === 'undefined') {
+          showToast('Libreria scanner non caricata. Usa "Foto al Codice" o il Catalogo.', 'error');
+          return;
+        }
+        var box = document.getElementById('scanner-container');
+        if (box) box.classList.remove('hidden');
+        try {
+          if (!state.html5QrCode) {
+            state.html5QrCode = new Html5Qrcode('qr-reader');
+          }
+          var formats = typeof Html5QrcodeSupportedFormats !== 'undefined' ? [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.QR_CODE
+          ] : undefined;
+
+          await state.html5QrCode.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 240, height: 140 }, formatsToSupport: formats },
+            function (decodedText) { onBarcodeDetected(decodedText); },
+            function () {}
+          );
+          var caps = state.html5QrCode.getRunningTrackCapabilities && state.html5QrCode.getRunningTrackCapabilities();
+          if (caps && caps.torch) {
+            var torchBtn = document.getElementById('torch-btn');
+            if (torchBtn) torchBtn.classList.remove('hidden');
+          }
+        } catch (err) {
+          console.warn('Avvio scanner non riuscito:', err);
+          showToast('Fotocamera non disponibile. Usa "Foto al Codice" o il Catalogo.', 'error');
+          if (box) box.classList.add('hidden');
+        }
+      };
+
+      window.stopBarcodeScanner = async function () {
+        var box = document.getElementById('scanner-container');
+        if (box) box.classList.add('hidden');
+        var torchBtn = document.getElementById('torch-btn');
+        if (torchBtn) torchBtn.classList.add('hidden');
+        state.torchOn = false;
+        if (state.html5QrCode && state.html5QrCode.isScanning) {
+          try { await state.html5QrCode.stop(); } catch (_) {}
+        }
+      };
+
+      window.toggleTorch = async function () {
+        if (!state.html5QrCode) return;
+        state.torchOn = !state.torchOn;
+        try {
+          await state.html5QrCode.applyVideoConstraints({ advanced: [{ torch: state.torchOn }] });
+        } catch (_) {}
+      };
+
+      function onBarcodeDetected(code) {
+        stopBarcodeScanner();
+        playBeep(920, 0.14);
+        if (navigator.vibrate) { try { navigator.vibrate([50, 30, 50]); } catch (_) {} }
+        var clean = String(code || '').trim();
+        var existing = state.catalog.find(function (g) { return g.barcode === clean; });
+        if (existing) {
+          openConfirmAssignModal(existing, state.selectedRegiaGroup);
+        } else {
+          openNewGameModal(clean, state.selectedRegiaGroup);
+        }
+      }
+
+      // =========================================================================
+      // MODALI
+      // =========================================================================
+      function showModal(html) {
+        pendingDeleteGameId = null;
+        var content = document.getElementById('modal-content');
+        var overlay = document.getElementById('modal-overlay');
+        if (content) content.innerHTML = html;
+        if (overlay) overlay.classList.remove('hidden');
+      }
+
+      window.closeModal = function () {
+        pendingDeleteGameId = null;
+        var overlay = document.getElementById('modal-overlay');
+        if (overlay) overlay.classList.add('hidden');
+      };
+
+      function getShareUrl() {
+        var base = '';
+        try { base = window.location.origin + window.location.pathname; }
+        catch (_) { base = window.location.href.split('?')[0].split('#')[0]; }
+        return base + '?stanza=' + encodeURIComponent(state.roomCode) + '&mode=regia#regia';
+      }
+
+      window.openQRModal = function () {
+        var shareUrl = getShareUrl();
+        showModal(
+          '<div class="p-5 space-y-4 text-center">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-lg font-extrabold">Board Game Lab Panzacchi</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+            '<p class="text-xs text-slate-500 dark:text-slate-400">Inquadra questo QR Code con lo smartphone per aprire la <strong>Modalità Regia / Scanner</strong> (stanza <strong>' + escapeXML(state.roomCode) + '</strong>).</p>' +
+            '<div id="qrcode-box" class="flex justify-center p-4 bg-white rounded-2xl border border-slate-200 mx-auto w-fit"></div>' +
+            '<div class="text-[11px] font-mono bg-slate-100 dark:bg-slate-800 p-2 rounded-xl break-all text-slate-600 dark:text-slate-300">' + escapeXML(shareUrl) + '</div>' +
+            '<button type="button" onclick="copyShareLink()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Copia Link</button>' +
+          '</div>'
+        );
+        setTimeout(function () {
+          var box = document.getElementById('qrcode-box');
+          if (box && typeof QRCode !== 'undefined') {
+            new QRCode(box, { text: shareUrl, width: 200, height: 200 });
+          } else if (box) {
+            box.innerHTML = '<span class="text-xs text-slate-500">QR non disponibile offline — usa "Copia Link".</span>';
+          }
+        }, 50);
+      };
+
+      window.copyShareLink = function () {
+        var url = getShareUrl();
+        var inp = document.createElement('textarea');
+        inp.value = url;
+        document.body.appendChild(inp);
+        inp.select();
+        try {
+          document.execCommand('copy');
+          showToast('Link copiato negli appunti!');
+        } catch (_) {
+          showToast('Impossibile copiare automaticamente.', 'error');
+        }
+        inp.remove();
+      };
+
+      window.openAssignModal = function (groupId) {
+        var g = GROUPS.find(function (x) { return x.id === groupId; }) || GROUPS[0];
+        var items = state.catalog.map(function (game) {
+          return (
+            '<button type="button" onclick="assignGameToGroup(\'' + g.id + '\', \'' + escapeXML(game.id) + '\'); closeModal();" class="w-full flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200/80 dark:border-slate-700 text-left transition">' +
+              '<img src="' + escapeXML(getGameImageSrc(game)) + '" data-game-id="' + escapeXML(game.id) + '" alt="' + escapeXML(game.title) + '" class="w-14 h-10 rounded-lg object-cover shrink-0 bg-slate-200" />' +
+              '<div class="min-w-0 flex-1">' +
+                '<div class="font-bold text-sm text-slate-900 dark:text-white truncate">' + escapeXML(game.title) + '</div>' +
+                '<div class="text-[11px] text-slate-500">' + escapeXML(game.players || '') + ' ' + escapeXML(game.duration || '') + '</div>' +
+              '</div>' +
+              '<span class="text-xs font-extrabold text-blue-600 dark:text-blue-400 shrink-0">Assegna →</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        showModal(
+          '<div class="p-4 space-y-3">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-base font-extrabold">Assegna a ' + g.fullName + '</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+            '<button type="button" onclick="openNewGameModal(\'\', \'' + g.id + '\')" class="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-bold">+ Crea nuovo gioco al volo</button>' +
+            '<div class="space-y-2 max-h-[55vh] overflow-y-auto thin-scroll">' + items + '</div>' +
+          '</div>'
+        );
+      };
+
+      window.openConfirmAssignModal = function (game, groupId) {
+        var g = GROUPS.find(function (x) { return x.id === groupId; }) || GROUPS[0];
+        showModal(
+          '<div class="p-5 space-y-4">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-base font-extrabold">Conferma Gioco</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+            '<img src="' + escapeXML(getGameImageSrc(game)) + '" data-game-id="' + escapeXML(game.id) + '" alt="' + escapeXML(game.title) + '" class="w-full aspect-[16/10] object-cover rounded-2xl bg-slate-200" />' +
+            '<div>' +
+              '<div class="text-xl font-extrabold text-slate-900 dark:text-white">' + escapeXML(game.title) + '</div>' +
+              '<div class="text-xs text-slate-500 font-mono">' + escapeXML(game.barcode || '') + '</div>' +
+            '</div>' +
+            '<div>' +
+              '<label class="text-xs font-bold text-slate-500">Orario di inizio</label>' +
+              '<input id="confirm-start-time" type="time" value="' + getNowHHMM() + '" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold" />' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<button type="button" onclick="triggerPhotoReplace(\'' + escapeXML(game.id) + '\')" class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Cambia Immagine</button>' +
+              '<button type="button" onclick="assignGameToGroup(\'' + g.id + '\', \'' + escapeXML(game.id) + '\', document.getElementById(\'confirm-start-time\').value); closeModal();" class="py-2.5 rounded-xl ' + g.btnClass + ' text-xs font-extrabold">Assegna a ' + g.label + '</button>' +
+            '</div>' +
+          '</div>'
+        );
+      };
+
+      window.openNewGameModal = function (barcode, assignGroupId) {
+        var g = assignGroupId ? GROUPS.find(function (x) { return x.id === assignGroupId; }) : null;
+        var col = COVER_COLORS[Math.floor(Math.random() * COVER_COLORS.length)].id;
+        var ico = COVER_ICONS[Math.floor(Math.random() * COVER_ICONS.length)];
+        state.newGameDraft = { dataUrl: null, imageUrl: '', coverColor: col, coverIcon: ico };
+        var previewSvg = generateSVGCover({ id: 'preview_new', title: 'Nuovo Gioco', coverColor: col, coverIcon: ico });
+
+        showModal(
+          '<div class="p-5 space-y-3.5">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-base font-extrabold">' + (barcode ? 'Nuovo codice rilevato' : 'Nuovo gioco') + '</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+
+            '<!-- Sezione Immagine: Fotocamera, Galleria/File scaricati, o Link URL -->' +
+            '<div class="space-y-2">' +
+              '<div class="relative rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800 aspect-[16/10] shadow-inner">' +
+                '<img id="ng-preview-img" src="' + escapeXML(previewSvg) + '" data-preview="new-game" alt="Anteprima gioco" class="w-full h-full object-cover" />' +
+                '<button id="ng-clear-img-btn" type="button" onclick="clearNewGameImage()" class="hidden absolute top-2 right-2 px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[11px] font-bold">Rimuovi</button>' +
+              '</div>' +
+              '<p id="ng-image-status" class="text-[11px] text-slate-500 dark:text-slate-400">Nessuna foto scelta: verrà usata la copertina SVG.</p>' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<button type="button" onclick="document.getElementById(\'new-game-camera\').click()" class="py-2.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 transition">' +
+                  '<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' +
+                  '<span>Scatta foto</span>' +
+                '</button>' +
+                '<button type="button" onclick="document.getElementById(\'new-game-gallery\').click()" class="py-2.5 px-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold flex items-center justify-center gap-1.5 transition">' +
+                  '<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>' +
+                  '<span>Galleria / File</span>' +
+                '</button>' +
+              '</div>' +
+              '<div>' +
+                '<label class="text-[11px] font-bold uppercase text-slate-500">Link immagine (URL, opzionale)</label>' +
+                '<input id="ng-image-url" type="url" oninput="onNewGameUrlInput(this.value)" placeholder="https://esempio.it/copertina.jpg" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm" />' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="space-y-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">' +
+              '<div>' +
+                '<label class="text-[11px] font-bold uppercase text-slate-500">Titolo del gioco *</label>' +
+                '<input id="ng-title" type="text" oninput="refreshNewGamePreview()" placeholder="Es. Exploding Kittens" class="mt-1 w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />' +
+              '</div>' +
+              '<div>' +
+                '<label class="text-[11px] font-bold uppercase text-slate-500">Codice a barre</label>' +
+                '<input id="ng-barcode" type="text" value="' + escapeXML(barcode || '') + '" placeholder="Opzionale" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono" />' +
+              '</div>' +
+              '<div class="grid grid-cols-2 gap-2">' +
+                '<div>' +
+                  '<label class="text-[11px] font-bold uppercase text-slate-500">Giocatori</label>' +
+                  '<input id="ng-players" type="text" placeholder="Es. 2–5 gioc." class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />' +
+                '</div>' +
+                '<div>' +
+                  '<label class="text-[11px] font-bold uppercase text-slate-500">Durata</label>' +
+                  '<input id="ng-duration" type="text" placeholder="Es. 20\'" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<button type="button" onclick="saveNewGameFromModal(' + (assignGroupId ? '\'' + assignGroupId + '\'' : 'null') + ')" class="w-full py-3 rounded-xl ' + (g ? g.btnClass : 'bg-blue-600 hover:bg-blue-700 text-white') + ' text-sm font-extrabold">' +
+              (g ? ('Salva e Assegna a ' + g.label) : 'Salva nel Catalogo') +
+            '</button>' +
+          '</div>'
+        );
+        setTimeout(function () {
+          var t = document.getElementById('ng-title');
+          if (t) t.focus();
+        }, 60);
+      };
+
+      window.saveNewGameFromModal = async function (assignGroupId) {
+        var title = ((document.getElementById('ng-title') || {}).value || '').trim();
+        if (!title) {
+          showToast('Inserisci il titolo del gioco.', 'error');
+          return;
+        }
+        var id = 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+        var imageId = null;
+        var imageUrl = '';
+
+        if (state.newGameDraft.dataUrl) {
+          imageId = 'img_' + id + '_' + Date.now();
+          await persistGameImage(imageId, state.newGameDraft.dataUrl);
+        } else {
+          var rawUrl = ((document.getElementById('ng-image-url') || {}).value || '').trim();
+          imageUrl = sanitizeImageUrl(rawUrl);
+        }
+
+        var item = {
+          id: id,
+          title: title,
+          barcode: ((document.getElementById('ng-barcode') || {}).value || '').trim(),
+          players: ((document.getElementById('ng-players') || {}).value || '').trim(),
+          duration: ((document.getElementById('ng-duration') || {}).value || '').trim(),
+          coverColor: state.newGameDraft.coverColor || 'indigo',
+          coverIcon: state.newGameDraft.coverIcon || 'star',
+          imageId: imageId,
+          imageUrl: imageUrl,
+          notes: '',
+          updatedAt: Date.now()
+        };
+
+        await persistCatalogItem(item);
+        if (assignGroupId) {
+          assignGameToGroup(assignGroupId, id, getNowHHMM());
+        } else {
+          showToast('Gioco aggiunto al catalogo!');
+        }
+        closeModal();
+      };
+
+      window.openEditGameModal = function (gameId) {
+        var g = state.catalog.find(function (x) { return x.id === gameId; });
+        if (!g) return;
+        showModal(
+          '<div class="p-5 space-y-3.5">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-base font-extrabold">Modifica Gioco</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+            '<img src="' + escapeXML(getGameImageSrc(g)) + '" data-game-id="' + escapeXML(g.id) + '" alt="' + escapeXML(g.title) + '" class="w-full aspect-[16/10] object-cover rounded-xl bg-slate-200" />' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<button type="button" onclick="triggerPhotoReplace(\'' + escapeXML(g.id) + '\')" class="py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold">Cambia Immagine</button>' +
+              '<button type="button" onclick="resetGamePhoto(\'' + escapeXML(g.id) + '\')" class="py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Usa Copertina SVG</button>' +
+            '</div>' +
+            '<input id="eg-title" type="text" value="' + escapeXML(g.title) + '" placeholder="Titolo" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold" />' +
+            '<input id="eg-barcode" type="text" value="' + escapeXML(g.barcode || '') + '" placeholder="Codice a barre" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono" />' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<input id="eg-players" type="text" value="' + escapeXML(g.players || '') + '" placeholder="Giocatori" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />' +
+              '<input id="eg-duration" type="text" value="' + escapeXML(g.duration || '') + '" placeholder="Durata" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm" />' +
+            '</div>' +
+            '<div class="grid grid-cols-2 gap-2">' +
+              '<button type="button" id="eg-delete-btn" onclick="handleDeleteGameClick(\'' + escapeXML(g.id) + '\')" class="py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 text-xs font-bold">Elimina</button>' +
+              '<button type="button" onclick="saveEditedGame(\'' + escapeXML(g.id) + '\')" class="py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold">Salva</button>' +
+            '</div>' +
+          '</div>'
+        );
+      };
+
+      window.handleDeleteGameClick = async function (gameId) {
+        if (pendingDeleteGameId !== gameId) {
+          pendingDeleteGameId = gameId;
+          var btn = document.getElementById('eg-delete-btn');
+          if (btn) {
+            btn.textContent = 'Conferma elimina';
+            btn.className = 'py-2.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold';
+          }
+          return;
+        }
+        await removeCatalogItem(gameId);
+        showToast('Gioco eliminato dal catalogo.');
+        closeModal();
+      };
+
+      window.saveEditedGame = async function (gameId) {
+        var g = state.catalog.find(function (x) { return x.id === gameId; });
+        if (!g) return;
+        var title = ((document.getElementById('eg-title') || {}).value || '').trim();
+        if (!title) {
+          showToast('Inserisci il titolo.', 'error');
+          return;
+        }
+        await persistCatalogItem(Object.assign({}, g, {
+          title: title,
+          barcode: ((document.getElementById('eg-barcode') || {}).value || '').trim(),
+          players: ((document.getElementById('eg-players') || {}).value || '').trim(),
+          duration: ((document.getElementById('eg-duration') || {}).value || '').trim(),
+          updatedAt: Date.now()
+        }));
+        showToast('Gioco aggiornato.');
+        closeModal();
+      };
+
+      window.resetGamePhoto = async function (gameId) {
+        var g = state.catalog.find(function (x) { return x.id === gameId; });
+        if (!g) return;
+        await persistCatalogItem(Object.assign({}, g, { imageId: null, imageUrl: '', updatedAt: Date.now() }));
+        showToast('Ripristinata copertina predefinita.');
+        closeModal();
+      };
+
+      window.openEditCurrentTimeModal = function (groupId) {
+        var curr = state.session && state.session.groups && state.session.groups[groupId] && state.session.groups[groupId].current;
+        if (!curr) return;
+        showModal(
+          '<div class="p-5 space-y-4">' +
+            '<h3 class="text-base font-extrabold">Modifica orario di inizio</h3>' +
+            '<input id="edit-time-val" type="time" value="' + escapeXML(curr.startTime || getNowHHMM()) + '" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-lg" />' +
+            '<div class="flex gap-2">' +
+              '<button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-bold">Annulla</button>' +
+              '<button type="button" onclick="saveCurrentTime(\'' + groupId + '\')" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">Salva</button>' +
+            '</div>' +
+          '</div>'
+        );
+      };
+
+      window.saveCurrentTime = function (groupId) {
+        var val = (document.getElementById('edit-time-val') || {}).value;
+        if (state.session && state.session.groups && state.session.groups[groupId] && state.session.groups[groupId].current && val) {
+          state.session.groups[groupId].current.startTime = val;
+          persistSession();
+        }
+        closeModal();
+      };
+
+      window.openCatalogModal = function () {
+        var items = state.catalog.map(function (g) {
+          return (
+            '<div class="flex items-center gap-3 p-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">' +
+              '<img src="' + escapeXML(getGameImageSrc(g)) + '" data-game-id="' + escapeXML(g.id) + '" alt="' + escapeXML(g.title) + '" class="w-14 h-10 rounded-lg object-cover shrink-0 bg-slate-200" />' +
+              '<div class="min-w-0 flex-1">' +
+                '<div class="font-bold text-sm truncate">' + escapeXML(g.title) + '</div>' +
+                '<div class="text-[11px] font-mono text-slate-500">' + escapeXML(g.barcode || '—') + '</div>' +
+              '</div>' +
+              '<button type="button" onclick="openEditGameModal(\'' + escapeXML(g.id) + '\')" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-xs font-bold border border-slate-200 dark:border-slate-600">Modifica</button>' +
+            '</div>'
+          );
+        }).join('');
+
+        showModal(
+          '<div class="p-5 space-y-3">' +
+            '<div class="flex items-center justify-between">' +
+              '<h3 class="text-base font-extrabold">Catalogo (' + state.catalog.length + ' giochi)</h3>' +
+              '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>' +
+            '</div>' +
+            '<button type="button" onclick="openNewGameModal(\'\', null)" class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Aggiungi Nuovo Gioco</button>' +
+            '<div class="space-y-2 max-h-[55vh] overflow-y-auto thin-scroll">' + items + '</div>' +
+          '</div>'
+        );
+      };
+
+      window.openResetModal = function () {
+        showModal(
+          '<div class="p-5 space-y-4">' +
+            '<h3 class="text-lg font-extrabold text-rose-600">Nuova Sessione</h3>' +
+            '<p class="text-sm text-slate-600 dark:text-slate-300">Vuoi svuotare tutti i giochi in corso e lo storico delle 4 cerchie? Il <strong>Catalogo</strong> dei giochi salvati verrà mantenuto.</p>' +
+            '<div class="flex gap-2">' +
+              '<button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-bold">Annulla</button>' +
+              '<button type="button" onclick="confirmResetTables()" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-extrabold">Svuota tavoli</button>' +
+            '</div>' +
+          '</div>'
+        );
+      };
+
+      window.confirmResetTables = function () {
+        state.session = createEmptySession();
+        persistSession();
+        closeModal();
+        showToast('Tavoli svuotati. Buona lezione!');
+      };
+
+      // =========================================================================
+      // TEMA, SCHERMO INTERO, STANZA, CSV
+      // =========================================================================
+      window.toggleTheme = function () {
+        document.documentElement.classList.toggle('dark');
+      };
+
+      window.toggleFullscreen = function () {
+        if (!document.fullscreenElement) {
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(function () {});
+          }
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(function () {});
+        }
+      };
+
+      window.applyRoomCode = function () {
+        var code = ((document.getElementById('regia-room-input') || {}).value || 'principale')
+          .trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'principale';
+        try { window.location.search = '?stanza=' + encodeURIComponent(code); }
+        catch (_) { showToast('Impossibile cambiare stanza in questa anteprima.', 'error'); }
+      };
+
+      window.exportCSV = function () {
+        var rows = [
+          ['Board Game Lab Panzacchi', 'Classe ' + (state.session.className || ''), 'Data ' + (state.session.date || getTodayISO())],
+          ['Cerchia', 'Stato', 'Gioco', 'Inizio', 'Fine']
+        ];
+        GROUPS.forEach(function (g) {
+          var d = (state.session.groups && state.session.groups[g.id]) || {};
+          if (d.current) rows.push([g.fullName, 'IN CORSO', findGame(d.current.gameId).title, d.current.startTime || '', '']);
+          (d.history || []).forEach(function (h) {
+            rows.push([g.fullName, 'CONCLUSO', findGame(h.gameId).title, h.startTime || '', h.endTime || '']);
+          });
+        });
+        var csv = rows.map(function (r) {
+          return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';');
+        }).join('\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'board-game-lab-panzacchi-' + (state.session.className || 'classe') + '-' + (state.session.date || getTodayISO()) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      };
+
+      // =========================================================================
+      // COLLEGAMENTO INPUT FILE & AVVIO SICURO
+      // =========================================================================
+      function bindFileInputs() {
+        var gCam = document.getElementById('global-photo-camera');
+        var gGal = document.getElementById('global-photo-gallery');
+        var nCam = document.getElementById('new-game-camera');
+        var nGal = document.getElementById('new-game-gallery');
+        var bInp = document.getElementById('barcode-photo-input');
+
+        if (gCam) gCam.addEventListener('change', handleGlobalPhotoSelected);
+        if (gGal) gGal.addEventListener('change', handleGlobalPhotoSelected);
+        if (nCam) nCam.addEventListener('change', handleNewGamePhotoSelected);
+        if (nGal) nGal.addEventListener('change', handleNewGamePhotoSelected);
+
+        if (bInp) {
+          bInp.addEventListener('change', async function (e) {
+            var file = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            if (typeof Html5Qrcode === 'undefined') {
+              showToast('Libreria lettura codice non disponibile offline.', 'error');
+              return;
+            }
+            try {
+              var scanner = state.html5QrCode || new Html5Qrcode('qr-reader');
+              var text = await scanner.scanFile(file, false);
+              onBarcodeDetected(text);
+            } catch (_) {
+              showToast('Codice non riconosciuto nella foto.', 'error');
+            }
+          });
+        }
+      }
+
+      function decideInitialMode() {
+        var m = urlParams.get('mode');
+        if (m === 'regia' || m === 'lim') return m;
+        var hash = '';
+        try { hash = (window.location.hash || '').replace('#', ''); } catch (_) {}
+        if (hash === 'regia' || hash === 'lim') return hash;
+        return window.innerWidth < 768 ? 'regia' : 'lim';
+      }
+
+      function boot() {
+        try {
+          bindFileInputs();
+          loadLocal();
+          ensureInitialData();
+          var mode = decideInitialMode();
+          state.mode = mode;
+          var vLim = document.getElementById('view-lim');
+          var vReg = document.getElementById('view-regia');
+          if (vLim) vLim.classList.toggle('hidden', mode !== 'lim');
+          if (vReg) vReg.classList.toggle('hidden', mode !== 'regia');
+          renderAll();
+          initFirebase();
+        } catch (err) {
+          showFatalError(err);
+        }
+      }
+
+      // Esegue boot sia se il DOM è ancora in caricamento sia se è già pronto
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>
